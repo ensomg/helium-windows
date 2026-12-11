@@ -56,6 +56,9 @@ def verify_signatures(files, tool):
 
 
 def sign(files, description, args, metadata):
+    if args.unsigned:
+        return
+
     for start in range(0, len(files), 32):
         run(args.signtool, 'sign', '/fd', 'SHA256',
             '/tr', 'http://timestamp.acs.microsoft.com', '/td', 'SHA256',
@@ -107,8 +110,10 @@ def vmp_sign_staged_binaries(work):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build-outputs', type=Path, default=OUT_DIR)
-    parser.add_argument('--dlib', type=Path, required=True,
+    parser.add_argument('--dlib', type=Path,
                         help="Path to the x64 Azure.CodeSigning.Dlib.dll")
+    parser.add_argument('--unsigned', action='store_true',
+                        help='Skip all code signing (fork/dev builds)')
     parser.add_argument('--signtool', type=Path, help='Path to x64 signtool.exe')
     parser.add_argument('--arch', choices=('x64', 'arm64'))
     parser.add_argument('--seven-zip', type=Path,
@@ -117,6 +122,14 @@ def parse_args():
     args = parser.parse_args()
     args.build_outputs = args.build_outputs.resolve()
     args.seven_zip = args.seven_zip.resolve()
+
+    if args.unsigned:
+        args.dlib = args.signtool = None
+        return args
+
+    if not args.dlib:
+        parser.error('--dlib is required unless --unsigned is given')
+
     args.dlib = args.dlib.resolve()
 
     if not args.dlib.is_file():
@@ -157,7 +170,7 @@ def write_signing_metadata(work):
 def main():
     args = parse_args()
     work = release.stage_build(args.build_outputs, args.seven_zip, args.arch)
-    metadata = write_signing_metadata(work)
+    metadata = None if args.unsigned else write_signing_metadata(work)
     sign_staged_binaries(work, args, metadata)
     vmp_sign_staged_binaries(work)
 
